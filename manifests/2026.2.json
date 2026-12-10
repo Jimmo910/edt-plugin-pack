@@ -57,7 +57,7 @@
       "category": "main",
       "featureId": "org.mard.dt.editing.feature",
       "repoUrl": "https://gitlab.com/marmyshev/edt-editing",
-      "comment": "0.7.0 импортирует com.google.common.cache [33.5.0,34.0.0): в 2026.2 Guava 33.5.0 есть, в 2026.1 только 32.1.3 — там держим 0.6.0 (issue #4)",
+      "comment": "0.7.0 импортирует com.google.common.cache [33.5.0,34.0.0): в 2026.2 Guava 33.5.0 есть (issue #4)",
       "update": {
         "kind": "gitlab-package",
         "project": "marmyshev/edt-editing",

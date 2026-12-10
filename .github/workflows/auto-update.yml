@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: ['2026.1', '2026.2']
+        target: ['2026.2']
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -121,7 +121,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: ['2026.1', '2026.2']
+        target: ['2026.2']
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -172,7 +172,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: ['2026.1', '2026.2']
+        target: ['2026.2']
     runs-on: [self-hosted, edt]
     steps:
       - uses: actions/checkout@v4

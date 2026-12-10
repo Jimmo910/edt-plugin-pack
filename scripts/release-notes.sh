@@ -47,7 +47,7 @@ done
 cat <<EOF
 # Набор плагинов 1C:EDT — v$VER
 
-Выберите архив под свою версию 1C:EDT (все **проверены установкой на реальную 1C:EDT**, self-hosted runner):
+Выберите архив под свою версию 1C:EDT (каждый **проверен установкой на реальную 1C:EDT**, self-hosted runner):
 
 $ARCHIVES
 $(changes)
