@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: ['2026.2']
+        target: ['2026.2', '2027.1']
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -48,6 +48,12 @@ jobs:
       - name: Тест sync-readme
         shell: pwsh
         run: .\scripts\tests\sync-readme.tests.ps1
+      - name: Тест добавления отложенных плагинов
+        shell: pwsh
+        run: .\scripts\tests\promote-pending.tests.ps1
+      - name: Тест обновления отложенных плагинов
+        shell: pwsh
+        run: .\scripts\tests\check-updates.tests.ps1
       - name: Гейт версий манифестов
         shell: pwsh
         run: .\scripts\sync-version.ps1 -Check
@@ -56,7 +62,9 @@ jobs:
         run: .\scripts\sync-readme.ps1 -Check
       - name: Собрать набор (${{ matrix.target }})
         shell: pwsh
-        run: .\scripts\build.ps1 -Target ${{ matrix.target }}
+        env:
+          TARGET: ${{ matrix.target }}
+        run: .\scripts\build.ps1 -Target $env:TARGET
       # MANIFEST задаём явно: build.ps1 выставляет его только внутри СВОЕГО процесса, а это
       # отдельный шаг. Без этого ci-validate брал бы дефолтный манифест независимо от матрицы
       # и упал бы с «Манифест не найден», как только линию по умолчанию снимут с поддержки.
@@ -80,7 +88,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: ['2026.2']
+        target: ['2026.2', '2027.1']
     runs-on: [self-hosted, edt]
     steps:
       - uses: actions/checkout@v4
@@ -88,18 +96,20 @@ jobs:
         with:
           name: pack-${{ matrix.target }}
           path: artifact
-      - name: Verify install on EDT ${{ matrix.target }}
+      - name: Проверить установку на EDT ${{ matrix.target }}
         shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
           # ls в конвейере под pipefail уже валит шаг, поэтому без `|| true` проверка ниже была
           # мёртвой и сообщение «EDT не установлена» никогда не появлялось.
-          EDT_HOME=$(ls -d /opt/1C/1CE/components/1c-edt-${{ matrix.target }}* 2>/dev/null | sort -V | tail -1 || true)
-          [ -n "$EDT_HOME" ] || { echo "EDT ${{ matrix.target }} не установлена на раннере"; exit 1; }
+          EDT_HOME=$(ls -d /opt/1C/1CE/components/1c-edt-"$TARGET".* 2>/dev/null | sort -V | tail -1 || true)
+          [ -n "$EDT_HOME" ] || { echo "EDT $TARGET не установлена на раннере"; exit 1; }
           ZIP=$(ls -1 artifact/*.zip); ZIP=${ZIP%%$'\n'*}
           IUS=$(tr -d '\r' < artifact/ius.txt | paste -sd, -)
           chmod +x scripts/verify.sh
-          export VERIFY_SANDBOX="/tmp/verify-${{ matrix.target }}-${GITHUB_RUN_ID}"
+          export VERIFY_SANDBOX="/tmp/verify-$TARGET-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           scripts/verify.sh "$EDT_HOME" "jar:file:$(realpath "$ZIP")!/" "$IUS"
 
   # 3) ОДИН релиз со всеми архивами (по одному на линию EDT) — только если verify прошёл и release=true.

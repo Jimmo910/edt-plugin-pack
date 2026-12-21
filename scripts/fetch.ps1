@@ -1,6 +1,16 @@
 # scripts/fetch.ps1 — скачивание релизов плагинов и YAXUnit
+# -Probe готовит отдельный артефакт для пробных установок, без YAXUnit и содержимого набора.
+param([switch]$Probe)
 . "$PSScriptRoot\common.ps1"
-New-Item -ItemType Directory -Force $Downloads, $Sources, (Join-Path $Staging 'yaxunit') | Out-Null
+$plugins = $Manifest.plugins
+if ($Probe) {
+  $plugins = $Manifest.pending
+  $probeDir = Join-Path $Build 'probe'
+  $Sources = Join-Path $probeDir 'sources'
+} else {
+  New-Item -ItemType Directory -Force (Join-Path $Staging 'yaxunit') | Out-Null
+}
+New-Item -ItemType Directory -Force $Downloads, $Sources | Out-Null
 
 function Resolve-RepoRoot([string]$dir) {
   # вернуть путь к папке, содержащей content.jar/content.xml/compositeContent.xml (учёт вложенной подпапки)
@@ -20,7 +30,10 @@ function Resolve-RepoRoot([string]$dir) {
   return $null
 }
 
-foreach ($p in $Manifest.plugins) {
+foreach ($p in $plugins) {
+  if ($p.id -notmatch '\A[a-z0-9_][a-z0-9_.-]*\z' -or $p.featureId -notmatch '\A[a-z0-9_][a-z0-9_.-]*\z') {
+    throw "Недопустимый id или featureId плагина $($p.id)"
+  }
   if ($p.source.type -eq 'p2-publish') {
     $dest = Join-Path $Sources $p.id
     if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
@@ -63,6 +76,13 @@ foreach ($p in $Manifest.plugins) {
     Remove-Item -Recurse -Force $temp
   }
   Write-Host "OK $($p.id)"
+}
+
+if ($Probe) {
+  # Файл нужен даже при пустом списке, чтобы у каждой линии был артефакт.
+  $list = @(foreach ($p in $plugins) { "$($p.id)`t$($p.featureId).feature.group" })
+  [IO.File]::WriteAllLines((Join-Path $probeDir 'plugins.tsv'), [string[]]$list)
+  return
 }
 
 # YAXUnit (.cfe) — не плагин EDT, кладётся в дистрибутив отдельно

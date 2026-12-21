@@ -1,15 +1,13 @@
 # scripts/check-updates.ps1 — проверка новых версий плагинов.
-# -DryRun: только отчёт. Без флага: обновляет манифест (env MANIFEST) и бампит package.version (патч).
-# Устойчивость: ошибка по одному плагину НЕ валит весь прогон (try/catch + предупреждение).
+# -DryRun выводит только отчёт. Обновления pending сохраняем для probe без смены версии набора.
+# Ошибки источников собираем по всем плагинам и сообщаем о них в конце проверки.
 # Пины: update.hold=true — плагин не бампится (напр. известная несовместимость новой версии).
 param([switch]$DryRun)
 . "$PSScriptRoot\common.ps1"
 $manifestPath = $ManifestPath
 $m = Get-Content $manifestPath -Raw | ConvertFrom-Json
 $changes = @()
-# Считаем проверенное и упавшее: ошибка по одному плагину не должна валить прогон, но если
-# НЕ ОТВЕТИЛ НИ ОДИН источник (сеть, лимит GitHub API, протухший токен), результат «обновлений
-# нет» — ложь. Раньше такой прогон был зелёным и молчал, и набор тихо переставал обновляться.
+$pendingChanges = @()
 $checked = 0
 $failed  = @()
 
@@ -82,10 +80,11 @@ if ($m.yaxunit.update) {
   } catch { Write-Warning "YAXUnit: пропуск проверки — $($_.Exception.Message)"; $failed += 'YAXUnit' }
 }
 
-foreach ($p in $m.plugins) {
+foreach ($p in @($m.plugins) + @($m.pending)) {
   if (-not $p.update) { continue }
   if ($p.update.hold) { Write-Host "  $($p.id): hold (пин зафиксирован) — пропуск"; continue }
   $checked++
+  $change = $null
   try {
     switch ($p.update.kind) {
       # ПОРЯДОК ВАЖЕН: сначала резолвим ассеты (может бросить), и только потом трогаем манифест.
@@ -97,7 +96,7 @@ foreach ($p in $m.plugins) {
         if ($nv -ne $p.version) {
           Assert-NotDowngrade $p.id $p.version $nv "релизах $($p.update.repo)"
           $url = Asset-Url $rel $p.update.asset
-          $changes += "$($p.id): $($p.version) -> $nv"
+          $change = "$($p.id): $($p.version) -> $nv"
           if (-not $DryRun) { $p.version = $nv; $p.source.url = $url }
         }
       }
@@ -108,7 +107,7 @@ foreach ($p in $m.plugins) {
           Assert-NotDowngrade $p.id $p.version $nv "релизах $($p.update.repo)"
           $feat = Asset-Url $rel $p.update.featureAsset
           $plug = Asset-Url $rel $p.update.pluginAsset
-          $changes += "$($p.id): $($p.version) -> $nv"
+          $change = "$($p.id): $($p.version) -> $nv"
           if (-not $DryRun) { $p.version = $nv; $p.source.features = @($feat); $p.source.plugins = @($plug) }
         }
       }
@@ -127,11 +126,15 @@ foreach ($p in $m.plugins) {
         if (-not $cand) { throw "в проекте $($p.update.project) не найден пакет '$($p.update.package)'" }
         if ($cand.version -ne $p.version) {
           Assert-NotDowngrade $p.id $p.version $cand.version "пакетах $($p.update.project)"
-          $changes += "$($p.id): $($p.version) -> $($cand.version)"
+          $change = "$($p.id): $($p.version) -> $($cand.version)"
           if (-not $DryRun) { $p.version = $cand.version; $p.source.packageVersion = $cand.version }
         }
       }
       default { throw "неизвестный update.kind '$($p.update.kind)'" }
+    }
+    if ($change) {
+      if ($p.id -in $m.pending.id) { $pendingChanges += $change }
+      else { $changes += $change }
     }
   } catch { Write-Warning "$($p.id): пропуск обновления — $($_.Exception.Message)"; $failed += $p.id }
 }
@@ -145,8 +148,14 @@ if ($failed.Count) {
   throw "проверка неполна: не ответили $($failed.Count) из $checked источников ($($failed -join ', ')) — результату доверять нельзя"
 }
 
+if ($pendingChanges.Count) {
+  Write-Host ("Обновления для пробной установки:`n  " + ($pendingChanges -join "`n  "))
+}
 if ($changes.Count -eq 0) {
-  Write-Host "Обновлений нет — все версии актуальны (или удержаны/пропущены)."
+  if ($pendingChanges.Count -and -not $DryRun) {
+    $m | ConvertTo-Json -Depth 12 | Set-Content -Path $manifestPath -Encoding UTF8
+  }
+  Write-Host "В составе набора обновлений нет."
   if ($env:GITHUB_OUTPUT) { "changed=false" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8 }
   return
 }
