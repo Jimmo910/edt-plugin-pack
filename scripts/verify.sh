@@ -68,23 +68,41 @@ echo ">> repo   =$REPO"
 echo ">> IUs    =$IUS"
 echo ">> java   =$JAVA_BIN (Java $JAVA_VER, EDT требует >= $req)"
 
-# Песочница — копия EDT почти на 7 ГБ, и её имя уникально на прогон (VERIFY_SANDBOX с RUN_ID).
+# Песочница занимает место на диске, и её имя уникально на прогон (VERIFY_SANDBOX с RUN_ID).
 # Поэтому оборванный job (отмена, 24ч-таймаут очереди, ошибка cp) раньше оставлял её навсегда:
 # несколько обрывов забили бы диск раннера, и умирали бы уже все прогоны. Чистим через trap,
 # а заодно подметаем брошенные песочницы прошлых прогонов старше суток.
 cleanup() { rm -rf "$SANDBOX"; }
 trap cleanup EXIT INT TERM
-# ВНИМАНИЕ: критерий возраста — ctime, а НЕ mtime. `cp -a` сохраняет mtime исходной EDT (у неё
-# дата установки), поэтому по mtime свежесозданная песочница выглядела бы старой и попала бы под
-# снос — сегодня недостижимо (раннер один, job'ы сериализуются), но убило бы соседний job сразу,
-# как только verify начнут гонять параллельно. ctime у копии выставляется в момент создания.
+# ВНИМАНИЕ: критерий возраста — ctime, а НЕ mtime: каталог, скопированный с сохранением атрибутов,
+# наследует mtime эталона, и свежая песочница соседнего job'а выглядела бы старой.
 case "$SANDBOX" in
   /tmp/*) find /tmp -maxdepth 1 -type d -name 'verify-*' ! -path "$SANDBOX" -ctime +0 -exec rm -rf {} + 2>/dev/null || true ;;
 esac
 
-# Ставим в изолированную копию EDT, чтобы не портить эталонную установку.
+# Ставим в изолированную песочницу, чтобы не портить эталонную установку.
+# plugins и features - это почти все 7 ГБ EDT, поэтому берём их жёсткими ссылками: полная копия на
+# каждый прогон забивала диск хоста. p2 добавляет туда новые файлы и убирает старые, это меняет каталог
+# песочницы, а не эталон (проверено установкой набора на 2027.1).
+# Остальное (configuration, p2, 1cedt.ini, artifacts.xml) меняется на месте и копируется.
+# Запись через ссылку испортила бы эталон, поэтому после установки сверяем его со снимком.
+snapshot() {  # тип, права, владелец, размер, время изменения, путь; ctime не годится: его меняет сама ссылка
+  (cd "$EDT_HOME" && find . -printf '%y %m %U:%G %s %T@ %p\n' | LC_ALL=C sort | sha256sum)
+}
+before=$(snapshot)
 rm -rf "$SANDBOX"
-cp -a "$EDT_HOME" "$SANDBOX"
+mkdir -m 700 "$SANDBOX"
+for item in "$EDT_HOME"/* "$EDT_HOME"/.[!.]*; do
+  [ -e "$item" ] || [ -L "$item" ] || continue
+  case "${item##*/}" in
+    plugins|features)
+      if ! cp -al "$item" "$SANDBOX/"; then
+        echo "Не удалось создать жёсткие ссылки на $item: песочница должна быть на одной файловой системе с EDT"
+        exit 1
+      fi ;;
+    *) cp -a "$item" "$SANDBOX/" ;;
+  esac
+done
 
 dir_rc=0
 log="$SANDBOX/director.log"
@@ -92,6 +110,7 @@ log="$SANDBOX/director.log"
   -noSplash -consoleLog -repository "$REPO" -installIUs "$IUS" >"$log" 2>&1 || dir_rc=$?
 cat "$log"
 echo ">> director rc=$dir_rc"
+echo ">> записано в песочницу: $(find "$SANDBOX" -type f -links 1 -printf '%s\n' | awk '{s+=$1} END {printf "%.1f", s/1048576}') МБ"
 
 # У рабочей EDT уже есть корневые IU. При сбое чтения профиля судить о совместимости нельзя.
 if ! roots=$("$SANDBOX/1cedt" -vm "$JAVA_BIN" -application org.eclipse.equinox.p2.director -noSplash -consoleLog \
@@ -111,6 +130,10 @@ done <<< "$roots"
 if (( ${#installed[@]} == 0 )); then
   echo "director не вернул список корневых IU"
   echo "$roots"
+  exit 1
+fi
+if [ "$(snapshot)" != "$before" ]; then
+  echo "Исходная EDT $EDT_HOME изменилась во время проверки: переустановите её и не используйте жёсткие ссылки"
   exit 1
 fi
 missing=()
