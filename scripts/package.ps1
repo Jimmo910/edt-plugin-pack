@@ -12,7 +12,10 @@ Copy-Item -Recurse (Join-Path $RepoOut '*') $out
 # yaxunit (скачан в fetch -> build/staging/yaxunit)
 Copy-Item -Recurse (Join-Path $Staging 'yaxunit') (Join-Path $out 'yaxunit')
 # licenses
-Copy-Item (Join-Path $Root 'licenses\*.txt') (Join-Path $out 'licenses')
+$licenses = @($Manifest.plugins.license) + $Manifest.yaxunit.license
+Get-ChildItem (Join-Path $Root 'licenses\*.txt') | Where-Object {
+  $_.BaseName -in $licenses -or ($_.BaseName -eq 'GitFlow-MIT' -and 'git-flow' -in $Manifest.plugins.id)
+} | Copy-Item -Destination (Join-Path $out 'licenses')
 
 # NOTICES.md
 $n = [System.Text.StringBuilder]::new()
@@ -45,6 +48,9 @@ Smoke-$($Manifest.yaxunit.version).cfe — демонстрационные smok
 Set-Content (Join-Path $out 'yaxunit\README.txt') $yax -Encoding UTF8
 
 # README.txt (корень)
+$mcp = if ('mcp' -in $Manifest.plugins.category) {
+  "   Категория `"$($Manifest.categories.mcp.label)`" ставится отдельно (см. licenses/NOTICES.md).`n"
+}
 $readme = @"
 Набор плагинов 1C:EDT ($($pkg.edtLine), v$($pkg.version))
 =========================================================
@@ -54,9 +60,8 @@ $readme = @"
    Выбрать ЭТОТ архив ($distName.zip).
    Внизу СНЯТЬ галку "Обращаться ко всем сайтам обновления..." (чтобы p2 не лез
    на посторонние, возможно мёртвые, сайты — ставим только из этого архива).
-   Отметить категорию "Набор плагинов 1C:EDT" (ставит все плагины разом).
-   Категория "EDT MCP (AGPL-3.0)" — опционально (см. licenses/NOTICES.md).
-   Принять лицензии, "Install anyway" на предупреждении о подписи, перезапустить EDT.
+   Отметить категорию "$($Manifest.categories.main.label)" для установки основных плагинов.
+${mcp}   Принять лицензии, "Install anyway" на предупреждении о подписи, перезапустить EDT.
 
    (Этот архив — он же p2 update site: папки yaxunit/ и licenses/ Eclipse игнорирует.)
 

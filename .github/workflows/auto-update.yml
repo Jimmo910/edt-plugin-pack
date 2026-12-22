@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: ['2026.2']
+        target: ['2026.2', '2027.1']
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -28,6 +28,28 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MANIFEST: manifests/${{ matrix.target }}.json
         run: ./scripts/check-updates.ps1
+      # Для исходников в виде отдельных jar нужен тот же издатель p2, что и при сборке.
+      - name: Подготовить Eclipse для публикации jar при необходимости
+        shell: bash
+        env:
+          MANIFEST: manifests/${{ matrix.target }}.json
+        run: |
+          set -euo pipefail
+          publish=$(jq 'any(.pending[]?; .source.type == "p2-publish")' "$MANIFEST")
+          if [[ $publish == true ]]; then
+            curl -fsSL "${ECLIPSE_URL%win32-x86_64.zip}linux-gtk-x86_64.tar.gz" | tar -xz -C "$RUNNER_TEMP"
+            echo "ECLIPSE_HOME=$RUNNER_TEMP/eclipse" >> "$GITHUB_ENV"
+          fi
+      - name: Скачать репозитории отложенных плагинов
+        shell: pwsh
+        env:
+          MANIFEST: manifests/${{ matrix.target }}.json
+        run: ./scripts/fetch.ps1 -Probe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: probe-${{ matrix.target }}
+          path: build/probe/
+          if-no-files-found: error
       # ВАЖНО: outputs шага подставляем через env, а НЕ через ${{ }} прямо в скрипт.
       # summary строится из tag_name СТОРОННИХ репозиториев (check-updates.ps1), то есть это
       # недоверенные данные: тег вида `v1.0"; curl … | sh; "` иначе исполнился бы в шаге,
@@ -36,13 +58,11 @@ jobs:
         shell: bash
         env:
           CHANGED: ${{ steps.chk.outputs.changed }}
-          VERSION: ${{ steps.chk.outputs.version }}
           SUMMARY: ${{ steps.chk.outputs.summary }}
           TARGET:  ${{ matrix.target }}
         run: |
           mkdir -p out
           printf '%s\n' "$CHANGED" > out/changed.txt
-          printf '%s\n' "$VERSION" > out/version.txt
           printf '%s\n' "$SUMMARY" > out/summary.txt
           cp "manifests/$TARGET.json" out/manifest.json
       - uses: actions/upload-artifact@v4
@@ -50,13 +70,42 @@ jobs:
           name: meta-${{ matrix.target }}
           path: out/
 
+  # Несовместимость одного кандидата не мешает проверить остальные.
+  probe:
+    needs: bump
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ['2026.2', '2027.1']
+    runs-on: [self-hosted, edt]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: probe-${{ matrix.target }}
+          path: probe
+      - name: Проверить каждый отложенный плагин на отдельной копии EDT
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: bash scripts/probe.sh "$TARGET"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: results-${{ matrix.target }}
+          path: results.tsv
+          if-no-files-found: error
+
   # 2) Барьер: собираем бампы всех линий в один набор манифестов и выравниваем версию.
   #    check-updates.ps1 бампит package.version в СВОЁМ манифесте, а линии обновляются
   #    независимо (составы у них расходятся). Версия набора одна и входит в имя архива,
   #    поэтому выравнивать надо ДО сборки: иначе в релизе v2.0.1 оказался бы
   #    EDT-Plugin-Pack-2026.1-2.0.0.zip, а README.txt внутри ссылался бы на чужое имя.
   sync:
-    needs: bump
+    needs: [bump, probe]
     runs-on: ubuntu-latest
     outputs:
       changed: ${{ steps.s.outputs.changed }}
@@ -68,6 +117,13 @@ jobs:
         with:
           pattern: meta-*
           path: meta
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: results-*
+          path: results
+      - name: Добавить успешно установленные плагины
+        shell: pwsh
+        run: ./scripts/promote-pending.ps1
       - id: s
         shell: bash
         run: |
@@ -121,7 +177,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: ['2026.2']
+        target: ['2026.2', '2027.1']
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -135,6 +191,12 @@ jobs:
       - name: Тест sync-readme
         shell: pwsh
         run: .\scripts\tests\sync-readme.tests.ps1
+      - name: Тест добавления отложенных плагинов
+        shell: pwsh
+        run: .\scripts\tests\promote-pending.tests.ps1
+      - name: Тест обновления отложенных плагинов
+        shell: pwsh
+        run: .\scripts\tests\check-updates.tests.ps1
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -151,7 +213,9 @@ jobs:
       # спасал бы стиль (build/ci-validate сигналят throw, а не exit), но инвариант хрупкий.
       - name: Собрать набор (${{ matrix.target }})
         shell: pwsh
-        run: .\scripts\build.ps1 -Target ${{ matrix.target }}
+        env:
+          TARGET: ${{ matrix.target }}
+        run: .\scripts\build.ps1 -Target $env:TARGET
       - name: Валидация p2-метаданных
         shell: pwsh
         env:
@@ -172,7 +236,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: ['2026.2']
+        target: ['2026.2', '2027.1']
     runs-on: [self-hosted, edt]
     steps:
       - uses: actions/checkout@v4
@@ -180,23 +244,26 @@ jobs:
         with:
           name: pack-${{ matrix.target }}
           path: artifact
-      - name: Verify install on EDT ${{ matrix.target }}
+      - name: Проверить установку на EDT ${{ matrix.target }}
         shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
-          EDT_HOME=$(ls -d /opt/1C/1CE/components/1c-edt-${{ matrix.target }}* 2>/dev/null | sort -V | tail -1 || true)
-          [ -n "$EDT_HOME" ] || { echo "EDT ${{ matrix.target }} не установлена на раннере"; exit 1; }
+          EDT_HOME=$(ls -d /opt/1C/1CE/components/1c-edt-"$TARGET".* 2>/dev/null | sort -V | tail -1 || true)
+          [ -n "$EDT_HOME" ] || { echo "EDT $TARGET не установлена на раннере"; exit 1; }
           ZIP=$(ls -1 artifact/*.zip); ZIP=${ZIP%%$'\n'*}
           IUS=$(tr -d '\r' < artifact/ius.txt | paste -sd, -)
           chmod +x scripts/verify.sh
-          export VERIFY_SANDBOX="/tmp/verify-${{ matrix.target }}-${GITHUB_RUN_ID}"
+          export VERIFY_SANDBOX="/tmp/verify-$TARGET-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           scripts/verify.sh "$EDT_HOME" "jar:file:$(realpath "$ZIP")!/" "$IUS"
 
   # 5) Коммит бампов в main + ОДИН релиз со всеми архивами — только если verify прошёл
   #    И что-то изменилось (иначе job просто пропускается).
   commit-release:
     needs: [sync, verify]
-    if: ${{ needs.sync.outputs.changed == 'true' }}
+    # Прогон с ветки доходит до verify и ничего не публикует: так проверяют сам workflow.
+    if: ${{ github.ref == 'refs/heads/main' && needs.sync.outputs.changed == 'true' }}
     runs-on: ubuntu-latest
     outputs:
       released: ${{ steps.cr.outputs.released }}
@@ -280,8 +347,8 @@ jobs:
   #    (прогон 29729125446 от 2026-07-20: verify cancelled, on-failure skipped).
   #    always() + разбор needs.*.result ловит оба исхода.
   on-failure:
-    needs: [bump, sync, build, verify, commit-release, publish-pages]
-    if: ${{ always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    needs: [bump, probe, sync, build, verify, commit-release, publish-pages]
+    if: ${{ always() && github.ref == 'refs/heads/main' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-latest
     steps:
       - name: Open issue
@@ -292,6 +359,7 @@ jobs:
           # падает с «could not determine base repo».
           GH_REPO:  ${{ github.repository }}
           R_BUMP:    ${{ needs.bump.result }}
+          R_PROBE:   ${{ needs.probe.result }}
           R_SYNC:    ${{ needs.sync.result }}
           R_BUILD:   ${{ needs.build.result }}
           R_VERIFY:  ${{ needs.verify.result }}
@@ -303,15 +371,15 @@ jobs:
           # Причину берём из результатов job'ов. Раньше текст был один на все случаи и отправлял
           # читателя смотреть verify, даже когда упал bump или sync.
           BAD=""
-          for j in "bump:$R_BUMP" "sync:$R_SYNC" "build:$R_BUILD" "verify:$R_VERIFY" "commit-release:$R_COMMIT" "publish-pages:$R_PAGES"; do
+          for j in "bump:$R_BUMP" "probe:$R_PROBE" "sync:$R_SYNC" "build:$R_BUILD" "verify:$R_VERIFY" "commit-release:$R_COMMIT" "publish-pages:$R_PAGES"; do
             case "${j#*:}" in failure|cancelled) BAD="$BAD ${j%%:*}(${j#*:})";; esac
           done
-          if [ "$R_VERIFY" = "cancelled" ]; then
-            TITLE="Авто-обновление зависло: verify не дождался runner'а"
+          if [ "$R_VERIFY" = "cancelled" ] || [ "$R_PROBE" = "cancelled" ]; then
+            TITLE="Авто-обновление зависло: проверка EDT не дождалась runner'а"
             BODY=$(printf '%s\n' \
               "Состояние job'ов:$BAD" \
               "" \
-              "Job \`verify\` отменён. Обычная причина — self-hosted runner с меткой \`edt\` был offline," \
+              "Отменена проверка на EDT. Обычная причина — self-hosted runner с меткой \`edt\` был offline," \
               "и job простоял в очереди до 24-часового таймаута GitHub (если прогон отменили руками," \
               "issue можно закрыть). Релиза не было." \
               "" \
@@ -332,6 +400,8 @@ jobs:
               "- \`bump\` — источник обновлений не ответил (лимит GitHub API, сеть, переименованный" \
               "  репозиторий/ассет) либо пакет GitLab не найден. Проверка считается неполной и" \
               "  сознательно валится: «обновлений нет» в такой ситуации недостоверно." \
+              "- \`probe\` — проверьте раннер, установку EDT и журнал director. Обычная несовместимость" \
+              "  плагина не роняет этот шаг. Ошибки скачивания репозиториев смотрите в \`bump\`." \
               "- \`sync\` — либо линии в артефактах разошлись с \`manifests/\`, либо \`package.version\`" \
               "  в манифестах разъехались при отсутствии бампов (нужна ручная правка версий)." \
               "- \`build\` — сборка/валидация p2 или упавший тест \`scripts/tests/\`." \

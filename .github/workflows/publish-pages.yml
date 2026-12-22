@@ -80,9 +80,13 @@ jobs:
             echo '<h1>EDT Plugin Pack — p2 update site</h1>'
             echo '<p>Открытый набор сторонних плагинов 1C:EDT. В EDT: <b>Помощь → Установить новое ПО → Добавить</b> и вставьте URL своей версии EDT:</p><ul>'
             for line in $lines; do
-              echo "<li>EDT $line: <code>$BASE/$line/</code></li>"
+              mcp=""
+              if grep -Fq 'EDT MCP (AGPL-3.0)' "site/$line/README.txt"; then
+                mcp=" — EDT MCP (AGPL-3.0) доступен отдельно"
+              fi
+              echo "<li>EDT $line: <code>$BASE/$line/</code>$mcp</li>"
             done
-            echo '</ul><p>Отметьте категорию «Набор плагинов 1C:EDT» (EDT MCP — отдельная категория, лицензия AGPL-3.0).</p>'
+            echo '</ul><p>Отметьте категорию "Набор плагинов 1C:EDT".</p>'
             echo '<p>Офлайн-установка zip-архивом и состав набора — в <a href="https://github.com/Jimmo910/edt-plugin-pack">репозитории</a> и <a href="https://github.com/Jimmo910/edt-plugin-pack/releases">Releases</a>.</p>'
             echo "<footer>Версия набора: $ver · обновлено $(date -u +%Y-%m-%d) · публикуются только прошедшие verify на реальной EDT сборки</footer>"
             echo '</body></html>'

@@ -7,6 +7,7 @@
 # зависимости. Поэтому гейт — ФАКТ установки: после установки проверяем, что КАЖДЫЙ
 # запрошенный IU присутствует в -listInstalledRoots; если хоть один отсутствует — провал.
 #
+# Коды выхода: 0 — установлено, 2 — IU отсутствует, 1 — ошибка самой проверки.
 # Использование:
 #   verify.sh <EDT_HOME> <REPO_URI> <IUS>
 #     EDT_HOME — каталог установленной EDT (например /opt/1C/1CE/components/1c-edt-2026.2.1+3-x86_64)
@@ -37,11 +38,10 @@ SANDBOX="${VERIFY_SANDBOX:-/tmp/edt-verify-sandbox}"
 # предпочитая точное совпадение. Строгое равенство сажало бы verify линии 2026.1 на один
 # лишь системный пакет openjdk-17: установка 2026.2 подняла общий axiom-jdk-компонент до 25,
 # и 17-го в составе EDT больше нет — снос пакета ронял бы verify обеих линий разом.
-# Без конвейера с `head`: `set -o pipefail` + ранний выход читателя — известные грабли этого репо.
-# `|| true`: без него sed на отсутствующем/нечитаемом ini валит скрипт под set -e ДО внятного
-# сообщения ниже.
-req=$(sed -n 's/.*-Dosgi\.requiredJavaVersion=\([0-9][0-9]*\).*/\1/p' "$EDT_HOME/1cedt.ini" 2>/dev/null || true)
-req=${req%%$'\n'*}
+req=""
+while IFS= read -r line || [[ -n $line ]]; do
+  if [[ $line =~ -Dosgi\.requiredJavaVersion=([0-9]+) ]]; then req="${BASH_REMATCH[1]}"; break; fi
+done < "$EDT_HOME/1cedt.ini"
 [ -n "$req" ] || { echo "не удалось прочитать requiredJavaVersion из $EDT_HOME/1cedt.ini"; exit 1; }
 JAVA_BIN=""; JAVA_VER=""
 for cand in /opt/1C/1CE/components/axiom-jdk-full-*/bin/java /usr/lib/jvm/*/bin/java "$(command -v java || true)"; do
@@ -86,30 +86,49 @@ esac
 rm -rf "$SANDBOX"
 cp -a "$EDT_HOME" "$SANDBOX"
 
-set +e
+dir_rc=0
+log="$SANDBOX/director.log"
 "$SANDBOX/1cedt" -vm "$JAVA_BIN" -clean -purgeHistory -application org.eclipse.equinox.p2.director \
-  -noSplash -consoleLog -repository "$REPO" -installIUs "$IUS"
-dir_rc=$?
-set -e
+  -noSplash -consoleLog -repository "$REPO" -installIUs "$IUS" >"$log" 2>&1 || dir_rc=$?
+cat "$log"
 echo ">> director rc=$dir_rc"
 
-# Гейт по факту: все ли запрошенные IU реально стали installed roots?
-roots="$("$SANDBOX/1cedt" -vm "$JAVA_BIN" -application org.eclipse.equinox.p2.director -noSplash -consoleLog \
-  -listInstalledRoots 2>/dev/null || true)"
-echo ">> roots: $(printf '%s' "$roots" | wc -c) байт"
-# ВАЖНО: не проверять через `printf | grep -q` — при pipefail и roots больше pipe-буфера
-# ранний выход grep даёт printf EPIPE, конвейер «падает» и УСТАНОВЛЕННАЯ фича ложно
-# считается отсутствующей. Bash-подстрока — без конвейера, без гонки.
+# У рабочей EDT уже есть корневые IU. При сбое чтения профиля судить о совместимости нельзя.
+if ! roots=$("$SANDBOX/1cedt" -vm "$JAVA_BIN" -application org.eclipse.equinox.p2.director -noSplash -consoleLog \
+  -listInstalledRoots); then
+  echo "$roots"
+  echo "Не удалось прочитать список установленных IU"
+  exit 1
+fi
+# director выводит id/версия. Сравниваем целиком, чтобы не принять за IU подстроку в журнале.
+declare -A installed=()
+while IFS= read -r line; do
+  line=${line%$'\r'}
+  if [[ $line =~ ^[[:space:]]*([a-zA-Z0-9_.-]+)([/=[:space:]][0-9][^[:space:]]*)?[[:space:]]*$ ]]; then
+    installed["${BASH_REMATCH[1]}"]=1
+  fi
+done <<< "$roots"
+if (( ${#installed[@]} == 0 )); then
+  echo "director не вернул список корневых IU"
+  echo "$roots"
+  exit 1
+fi
 missing=()
 IFS=',' read -ra arr <<< "$IUS"
 for iu in "${arr[@]}"; do
-  [[ "$roots" == *"$iu"* ]] || missing+=("$iu")
+  [[ -n ${installed[$iu]:-} ]] || missing+=("$iu")
 done
 
-# песочницу удалит trap — в том числе если мы выйдем по ошибке ниже
-
 if [ "${#missing[@]}" -ne 0 ]; then
-  echo "VERIFY FAILED ($EDT_HOME): не установились — ${missing[*]}"
-  exit 1
+  # Недоступный репозиторий, сбой JVM или ошибка ввода-вывода должны остановить и probe.
+  output=$(<"$log")
+  infra='No repository found|Unable to read repository|Error reading|No space left|Permission denied|OutOfMemoryError|An error occurred while collecting items|Could not create the Java Virtual Machine|Unable to acquire application service'
+  conflict='Missing requirement|Cannot satisfy dependency|Cannot complete the install|Only one of the following can be installed|Не уда[её]тся завершить установку|Отсутствует требование'
+  if [[ $output =~ $infra || ( $dir_rc != 0 && ! $output =~ $conflict ) ]]; then
+    echo "Ошибка запуска или работы director (код $dir_rc)"
+    exit 1
+  fi
+  echo "Не установились на $EDT_HOME — ${missing[*]}"
+  exit 2
 fi
 echo "VERIFY OK ($EDT_HOME): установлены все ${#arr[@]} фич"

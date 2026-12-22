@@ -1,4 +1,4 @@
-# scripts/categorize.ps1 — категории из 5 целевых фич + CategoryPublisher
+# scripts/categorize.ps1 — категории установочных фич + CategoryPublisher
 . "$PSScriptRoot\common.ps1"
 
 function Remove-ForeignCategories([string]$repo, [string[]]$keepIds) {
@@ -51,7 +51,8 @@ $sb=[System.Text.StringBuilder]::new()
 [void]$sb.AppendLine('<?xml version="1.0" encoding="UTF-8"?>')
 [void]$sb.AppendLine('<site>')
 foreach($e in $entries){ [void]$sb.AppendLine("  <feature id=`"$($e.id)`" version=`"$($e.ver)`"><category name=`"$($cats.$($e.cat).id)`"/></feature>") }
-foreach($key in $cats.PSObject.Properties.Name){ $c=$cats.$key; [void]$sb.AppendLine("  <category-def name=`"$($c.id)`" label=`"$($c.label)`"><description>$($c.description)</description></category-def>") }
+$used = @($cats.PSObject.Properties.Name | Where-Object { $_ -in $entries.cat })
+foreach($key in $used){ $c=$cats.$key; [void]$sb.AppendLine("  <category-def name=`"$($c.id)`" label=`"$($c.label)`"><description>$($c.description)</description></category-def>") }
 [void]$sb.AppendLine('</site>')
 $catFile = Join-Path $Root 'p2\category.xml'
 New-Item -ItemType Directory -Force (Split-Path $catFile) | Out-Null
@@ -71,5 +72,5 @@ Invoke-P2App 'org.eclipse.equinox.p2.publisher.CategoryPublisher' @(
 # id категорий берём из манифеста, а не литералами: с хардкодом переименование категории
 # в манифесте привело бы к тому, что свою же новую категорию сочли «чужой» и удалили —
 # архив собрался бы, verify прошёл (он смотрит фичи), а в EDT нечего было бы отметить галочкой.
-Remove-ForeignCategories $RepoOut @($cats.PSObject.Properties.Name | ForEach-Object { $cats.$_.id })
+Remove-ForeignCategories $RepoOut @($used | ForEach-Object { $cats.$_.id })
 Write-Host "CATEGORIZE DONE" -ForegroundColor Green

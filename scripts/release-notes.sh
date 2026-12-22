@@ -31,9 +31,13 @@ changes() {
 comp() {  # $1 = путь к манифесту
   jq -r '"## Состав — " + .package.edtLine + "\n"
     + ([.plugins[] | "- **" + .name + "** " + .version + " — " + .license
-        + (if .category=="mcp" then " _(категория «EDT MCP», ставится отдельно)_" else "" end)] | join("\n"))
+        + (if .category=="mcp" then " _(категория \"EDT MCP\", ставится отдельно)_" else "" end)] | join("\n"))
     + "\n- **YAXUnit** " + .yaxunit.version + " — " + .yaxunit.license
-    + " _(расширение 1С .cfe, в папке yaxunit/ — нужно для edt-test-runner)_"' "$1"
+    + " _(расширение 1С .cfe, в папке yaxunit/ — нужно для edt-test-runner)_"
+    + (if (.pending | length) > 0 then
+        "\n\n### Пока не включены в набор для EDT " + .package.edtLine + "\n\n"
+        + ([.pending[] | "- **" + .name + "** " + .version + " — " + .reason] | join("\n"))
+       else "" end)' "$1"
 }
 
 ARCHIVES=""; COMPS=""
