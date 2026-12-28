@@ -2,7 +2,7 @@
   "package": {
     "name": "EDT-Plugin-Pack",
     "edtLine": "2027.1",
-    "version": "2.3.0"
+    "version": "2.3.1"
   },
   "edtHome": "C:\\Program Files\\1C\\1CE\\components\\1c-edt-2027.1.0+609-x86_64",
   "jdkGlob": "C:\\Program Files\\1C\\1CE\\components\\axiom-jdk-full-*",
@@ -152,7 +152,7 @@
     {
       "id": "edt-comfort",
       "name": "EDT Comfort",
-      "version": "1.0.17",
+      "version": "1.0.18",
       "license": "MIT",
       "category": "main",
       "featureId": "tormozit.comfort.feature",
@@ -164,7 +164,7 @@
       },
       "source": {
         "type": "zip",
-        "url": "https://github.com/tormozit/EDT.Comfort/releases/download/1.0.17/Comfort.zip"
+        "url": "https://github.com/tormozit/EDT.Comfort/releases/download/1.0.18/Comfort.zip"
       }
     },
     {
@@ -183,6 +183,24 @@
       "source": {
         "type": "zip",
         "url": "https://github.com/Oxotka/git-flow-edt/releases/download/v0.20.1/GitFlow-0.20.1.zip"
+      }
+    },
+    {
+      "id": "edt-mcp",
+      "name": "EDT MCP Server",
+      "version": "2.34.1",
+      "license": "AGPL-3.0",
+      "category": "mcp",
+      "featureId": "com.ditrix.edt.mcp.server.feature",
+      "repoUrl": "https://github.com/DitriXNew/EDT-MCP",
+      "update": {
+        "kind": "gh-release",
+        "repo": "DitriXNew/EDT-MCP",
+        "asset": "^MCP-EDT\\.v.*\\.zip$"
+      },
+      "source": {
+        "type": "zip",
+        "url": "https://github.com/DitriXNew/EDT-MCP/releases/download/v2.34.1/MCP-EDT.v2.34.1.zip"
       }
     }
   ],
@@ -205,25 +223,6 @@
         "url": "https://github.com/Xelgo/edt-extension-tweaks/releases/download/v1.1.38/edt-extension-tweaks-update-site.zip"
       },
       "reason": "В EDT 2027.1.0+609 версии зависимостей выше допустимых для 1.1.38. Требуются бандлы com._1c.g5.v8.dt.bsl [27.0.0,29.0.0) (в EDT 29.0.0), com._1c.g5.v8.dt.debug.core [18.0.0,21.0.0) (21.0.0) и пакеты com._1c.g5.v8.dt.core.resource [4.0.0,6.0.0) (6.0.0), com._1c.g5.v8.dt.platform.services.model [6.0.0,7.0.0) (7.0.0), com.e1c.g5.dt.applications [6.0.0,8.0.0) (8.0.0), com.e1c.g5.dt.applications.wst [1.1.0,2.0.0) (2.0.0)."
-    },
-    {
-      "id": "edt-mcp",
-      "name": "EDT MCP Server",
-      "version": "2.32.1",
-      "license": "AGPL-3.0",
-      "category": "mcp",
-      "featureId": "com.ditrix.edt.mcp.server.feature",
-      "repoUrl": "https://github.com/DitriXNew/EDT-MCP",
-      "update": {
-        "kind": "gh-release",
-        "repo": "DitriXNew/EDT-MCP",
-        "asset": "^MCP-EDT\\.v.*\\.zip$"
-      },
-      "source": {
-        "type": "zip",
-        "url": "https://github.com/DitriXNew/EDT-MCP/releases/download/v2.32.1/MCP-EDT.v2.32.1.zip"
-      },
-      "reason": "Для 2.32.1 требуется пакет com._1c.g5.v8.dt.cmi.model.util [5.0.0,6.0.0). В EDT 2027.1.0+609 установлен 6.0.0."
     }
   ]
 }

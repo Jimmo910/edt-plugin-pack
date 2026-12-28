@@ -34,9 +34,9 @@
 | [AnyEdit Tools](https://github.com/iloveeclipse/anyedittools) | 2.7.3 | EPL-2.0 | сравнение, буфер обмена, автоформат |
 | [IndentGuide](https://github.com/marmyshev/indent-guide) | 2.2.5 | MIT | направляющие отступов в редакторе |
 | [EDT Fast Button](https://github.com/Jimmo910/edt-fast-button) | 0.1.5 | EPL-2.0 | быстрые кнопки безопасных Git-операций |
-| [EDT Comfort](https://github.com/tormozit/EDT.Comfort) | 1.0.17 | MIT | навигация, наборы объектов, редактор BSL, отладка, сравнение; интеграция с ИР |
+| [EDT Comfort](https://github.com/tormozit/EDT.Comfort) | 1.0.18 | MIT | навигация, наборы объектов, редактор BSL, отладка, сравнение; интеграция с ИР |
 | [Git Flow](https://github.com/Oxotka/git-flow-edt) | 0.20.1 | MIT | подготовка файлов, коммиты, синхронизация, ветки и граф истории |
-| [EDT MCP Server](https://github.com/DitriXNew/EDT-MCP) | 2.32.1 (2026.2) | **AGPL-3.0** | MCP-сервер для AI-ассистентов _(отдельная категория)_ |
+| [EDT MCP Server](https://github.com/DitriXNew/EDT-MCP) | 2.34.1 | **AGPL-3.0** | MCP-сервер для AI-ассистентов _(отдельная категория)_ |
 | [YAXUnit](https://github.com/bia-technologies/yaxunit) | 25.12 | Apache-2.0 | движок тестов — расширение 1С `.cfe` (не плагин EDT, ставится в ИБ) |
 
 > **EDT Comfort 1.0.17 на 2027.1** устанавливается, но в редакторе BSL может не работать
@@ -50,7 +50,6 @@
 | Линия EDT | Плагин | Проверенная версия | Причина |
 |-----------|--------|--------------------|---------|
 | 2027.1 | EDT Extension Tweaks | 1.1.38 | В EDT 2027.1.0+609 версии зависимостей выше допустимых для 1.1.38. Требуются бандлы com._1c.g5.v8.dt.bsl [27.0.0,29.0.0) (в EDT 29.0.0), com._1c.g5.v8.dt.debug.core [18.0.0,21.0.0) (21.0.0) и пакеты com._1c.g5.v8.dt.core.resource [4.0.0,6.0.0) (6.0.0), com._1c.g5.v8.dt.platform.services.model [6.0.0,7.0.0) (7.0.0), com.e1c.g5.dt.applications [6.0.0,8.0.0) (8.0.0), com.e1c.g5.dt.applications.wst [1.1.0,2.0.0) (2.0.0). |
-| 2027.1 | EDT MCP Server | 2.32.1 | Для 2.32.1 требуется пакет com._1c.g5.v8.dt.cmi.model.util [5.0.0,6.0.0). В EDT 2027.1.0+609 установлен 6.0.0. |
 <!-- pending:end -->
 
 Что менялось от релиза к релизу — в [CHANGELOG.md](CHANGELOG.md) (собирается автоматически) и в
